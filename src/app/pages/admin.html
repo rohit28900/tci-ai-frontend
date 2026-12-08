@@ -1,0 +1,521 @@
+<main class="admin-shell" [attr.aria-busy]="loading()">
+  @if (view === 'departments' && selectedDepartment() !== undefined) {
+    <p-button styleClass="department-back" label="Departments" icon="pi pi-arrow-left" [text]="true"
+      [disabled]="loading()" (onClick)="backToDepartments()"/>
+  }
+  <header class="admin-title">
+    <div><h1>{{ view === 'overview' ? 'Overview' : view === 'users' ? 'Users' : view === 'documents' ? 'Documents' : selectedName() ?? 'Departments' }}</h1></div>
+    <div class="toolbar">
+      @if (view === 'documents') {
+        <p-button label="Upload documents" icon="pi pi-upload" [disabled]="loading()" (onClick)="openUploadDialog()"/>
+      } @else if (view === 'departments') {
+        @if (selectedDepartment() === undefined) {
+          <p-button label="New department" icon="pi pi-plus" [disabled]="loading()" (onClick)="editDepartment()"/>
+        } @else {
+          <p-button label="Add knowledge base" icon="pi pi-plus" [disabled]="loading()" (onClick)="openKnowledgeBaseDialog()"/>
+        }
+      }
+    </div>
+  </header>
+
+  @if (loading() && view !== 'documents') {
+    <div class="admin-progress" role="status"><p-progress-spinner [style]="{'width':'22px','height':'22px'}" strokeWidth="5" ariaLabel="Loading"/> <span>Working…</span></div>
+  }
+
+  @if (view === 'overview') {
+    <section class="metrics" aria-label="Workspace totals">
+      @for (metric of metrics; track metric.key) {
+        <a class="overview-card" [attr.data-tone]="metric.tone" [routerLink]="metric.route" [queryParams]="metric.query">
+          <span class="overview-icon"><i class="pi {{ metric.icon }}" aria-hidden="true"></i></span>
+          <span class="overview-label">{{ metric.label }}</span>
+          <strong>{{ overview() ? (overview()![metric.key] | number) : '—' }}</strong>
+          <span class="overview-action">{{ metric.action }} <i class="pi pi-arrow-right" aria-hidden="true"></i></span>
+        </a>
+      }
+    </section>
+    @if (overview(); as totals) {
+      <p-card header="Search readiness">
+        <div class="readiness-summary">
+          <span><strong>{{ totals.ready_documents | number }}</strong> of {{ totals.documents | number }} documents ready</span>
+          <a routerLink="/admin/documents">Open document library <i class="pi pi-arrow-right" aria-hidden="true"></i></a>
+        </div>
+        <progress class="readiness-progress" aria-label="Documents ready for search"
+          [value]="totals.ready_documents" [max]="totals.documents || 1"></progress>
+        <div class="status-links" aria-label="Ingestion status">
+          <a routerLink="/admin/documents" [queryParams]="{status: 'in_progress'}"><i class="pi pi-clock" aria-hidden="true"></i> {{ totals.processing_documents | number }} in progress</a>
+          <a routerLink="/admin/documents" [queryParams]="{status: 'failed'}"><i class="pi pi-exclamation-circle" aria-hidden="true"></i> {{ totals.failed_documents | number }} failed</a>
+        </div>
+      </p-card>
+    }
+    <section class="model-usage" aria-label="Model token usage">
+      <p-card header="Model token usage">
+        <p class="muted">Provider-reported counts since this API process started. Includes chat and search embeddings.</p>
+        @if (tokenUsageError(); as error) {
+          <p role="status" class="model-usage-error">{{ error }}</p>
+        } @else {
+          <app-token-usage-chart [buckets]="tokenUsageHistory()"/>
+          <p-table [value]="tokenUsage()" [scrollable]="true" [tableStyle]="{'min-width':'23rem'}">
+            <ng-template #header><tr><th scope="col">Operation</th><th scope="col">Input</th><th scope="col">Output</th><th scope="col">Total</th></tr></ng-template>
+            <ng-template #body let-usage>
+              <tr><th scope="row">{{ usage.operation === 'chat' ? 'Chat' : 'Search embeddings' }}</th>
+                <td>{{ usage.input_tokens === null ? '—' : (usage.input_tokens | number) }}</td>
+                <td>{{ usage.output_tokens === null ? '—' : (usage.output_tokens | number) }}</td>
+                <td>{{ usage.total_tokens === null ? '—' : (usage.total_tokens | number) }}</td>
+              </tr>
+            </ng-template>
+            <ng-template #emptymessage><tr><td colspan="4">Loading token usage…</td></tr></ng-template>
+          </p-table>
+          <p class="muted">A dash means the provider has not reported a count.</p>
+        }
+      </p-card>
+    </section>
+  } @else if (view === 'documents') {
+    <section class="document-catalog" aria-labelledby="document-library-title">
+      <p-card>
+        <div class="catalog-heading">
+          <h2 id="document-library-title">Document library</h2>
+          @if (documents(); as page) {
+            <p-tag severity="secondary" [rounded]="true"
+              [value]="(page.total | number) + (catalogHasFilters() ? (page.total === 1 ? ' match' : ' matches') : (page.total === 1 ? ' document' : ' documents'))"/>
+          }
+        </div>
+        <form class="catalog-filters" (ngSubmit)="filterDocuments()">
+          <div class="admin-field catalog-search">
+            <label for="document-query">File name</label>
+            <p-iconfield>
+              <p-inputicon class="pi pi-search"/>
+              <input id="document-query" pInputText name="documentQuery" maxlength="255"
+                [(ngModel)]="documentQuery" placeholder="Search by file name" [disabled]="loading()"/>
+            </p-iconfield>
+          </div>
+          <div class="admin-field">
+            <label for="document-department">Department</label>
+            <p-select inputId="document-department" [options]="documentDepartments()" optionLabel="name" optionValue="id"
+              name="documentDepartment" [(ngModel)]="documentDepartment" [disabled]="loading()" appendTo="body"/>
+          </div>
+          <div class="admin-field">
+            <label for="document-status">Ingestion status</label>
+            <p-select inputId="document-status" [options]="documentStatuses" optionLabel="name" optionValue="id"
+              name="documentStatus" [(ngModel)]="documentStatus" [disabled]="loading()" appendTo="body"/>
+          </div>
+          <div class="toolbar catalog-filter-actions">
+            <p-button type="submit" label="Apply filters" icon="pi pi-filter" severity="secondary"
+              [outlined]="true" [disabled]="loading()"/>
+            @if (catalogHasFilters() || documentQuery || documentDepartment || documentStatus) {
+              <p-button type="button" label="Clear filters" [text]="true" severity="secondary"
+                [disabled]="loading()" (onClick)="clearDocumentFilters()"/>
+            }
+          </div>
+        </form>
+
+        @if (catalogError(); as error) {
+          <p class="catalog-error" role="alert">Couldn’t load documents. {{ error }}</p>
+        }
+        <p-table [value]="documents()?.items ?? []" dataKey="id" [loading]="catalogLoading()"
+          [scrollable]="true" [tableStyle]="{'min-width':'45rem'}">
+          <ng-template #header>
+            <tr>
+              <th scope="col">Document</th><th scope="col">Knowledge base</th><th scope="col">Uploaded</th>
+              <th scope="col">Ingestion</th><th scope="col" class="catalog-actions-column">Actions</th>
+            </tr>
+          </ng-template>
+          <ng-template #body let-document>
+            <tr>
+              <td>
+                <div class="catalog-file">
+                  <span class="catalog-file-icon"><i [class]="'pi ' + documentIcon(document.filename)" aria-hidden="true"></i></span>
+                  <div>
+                    <button type="button" class="document-link" (click)="documentDetail.set(document)">{{ document.filename }}</button>
+                    <small class="catalog-secondary">{{ fileSize(document.size_bytes) }} @if (document.version) { · v{{ document.version }} }</small>
+                  </div>
+                </div>
+              </td>
+              <td>
+                <span class="catalog-base-name">{{ document.knowledge_base_name }}</span>
+                <small class="catalog-secondary">{{ document.department_name ?? 'Shared' }}</small>
+              </td>
+              <td class="catalog-date">
+                <time [attr.datetime]="document.created_at">{{ document.created_at | date:'MMM d, y' }}</time>
+                <small class="catalog-secondary">{{ document.created_at | date:'shortTime' }}</small>
+              </td>
+              <td>
+                <p-tag [value]="documentStatusLabel(document.status)" [rounded]="true"
+                  [severity]="document.status === 'ready' ? 'success' : document.status === 'failed' ? 'danger' : document.status === 'cancelled' || document.status === 'uploaded' ? 'secondary' : 'info'"/>
+              </td>
+              <td>
+                <div class="catalog-row-actions">
+                  @if (document.status === 'uploaded') {
+                    <p-button label="Ingest" size="small" [text]="true" [disabled]="loading()"
+                      (onClick)="queue(document.knowledge_base_id, document)"/>
+                  } @else if (document.can_retry) {
+                    <p-button label="Retry" size="small" [text]="true" [disabled]="loading()"
+                      (onClick)="queue(document.knowledge_base_id, document, true)"/>
+                  }
+                  <p-button icon="pi pi-download" [ariaLabel]="'Download ' + document.filename"
+                    title="Download document" severity="secondary" [rounded]="true" [text]="true" size="small"
+                    [disabled]="loading()" (onClick)="download(document.knowledge_base_id, document)"/>
+                </div>
+              </td>
+            </tr>
+          </ng-template>
+          <ng-template #emptymessage>
+            @if (!catalogLoading() && !catalogError()) {
+              <tr><td colspan="5">
+                <div class="catalog-empty">
+                  <span class="catalog-file-icon"><i [class]="catalogHasFilters() ? 'pi pi-search' : 'pi pi-folder-open'" aria-hidden="true"></i></span>
+                  <strong>{{ catalogHasFilters() ? 'No matching documents' : 'No documents yet' }}</strong>
+                  <p class="muted">{{ catalogHasFilters() ? 'Try a different file name, department, or status.' : 'Upload a file to start building your document library.' }}</p>
+                  @if (!catalogHasFilters() && bases().length) {
+                    <p-button label="Upload documents" icon="pi pi-upload" [outlined]="true" [disabled]="loading()" (onClick)="openUploadDialog()"/>
+                  }
+                </div>
+              </td></tr>
+            }
+          </ng-template>
+        </p-table>
+        @if (documents(); as page) {
+          @if (page.total > page.page_size || page.page > 1) {
+            <p-paginator [first]="(page.page - 1) * page.page_size" [rows]="page.page_size"
+              [totalRecords]="page.total" [showCurrentPageReport]="true" [showFirstLastIcon]="false"
+              currentPageReportTemplate="{first}–{last} of {totalRecords}"
+              (onPageChange)="catalogPage(($event.page ?? 0) + 1)"/>
+          }
+        }
+      </p-card>
+    </section>
+
+    <p-dialog header="Upload documents" [visible]="uploadDialog()" (visibleChange)="uploadDialog.set($event)"
+      [modal]="true" [draggable]="false" [resizable]="false" [closable]="!loading()" [closeOnEscape]="!loading()"
+      [style]="{'width':'min(37rem, calc(100vw - 2rem))'}">
+      @if (uploadDialog()) {
+        <div class="catalog-upload-body">
+          <div class="admin-field">
+            <label for="catalog-base">Destination knowledge base</label>
+            <p-select inputId="catalog-base" [options]="bases()" optionLabel="name" optionValue="id"
+              [(ngModel)]="baseId" placeholder="Select a knowledge base" [disabled]="loading()" appendTo="body">
+              <ng-template #item let-base>{{ uploadBaseLabel(base) }}</ng-template>
+              <ng-template #selectedItem let-base>{{ uploadBaseLabel(base) }}</ng-template>
+            </p-select>
+          </div>
+          @if (!bases().length) {
+            <p class="muted">Create a knowledge base in <a routerLink="/admin/departments">Departments</a> before uploading.</p>
+          }
+          <p-fileupload #catalogUploader [multiple]="true" accept=".pdf,.txt,.md" [maxFileSize]="10485760"
+            [disabled]="loading() || !baseId" styleClass="catalog-uploader"
+            (dragover)="$event.preventDefault()" (drop)="$event.preventDefault()">
+            <ng-template #header></ng-template>
+            <ng-template #content let-files let-remove="removeFileCallback" let-messages="messages">
+              <div class="catalog-drop-content">
+                <span class="upload-icon"><i class="pi pi-cloud-upload" aria-hidden="true"></i></span>
+                <div>
+                  <strong>Drag files here</strong>
+                  <p class="muted">PDF, TXT, or Markdown · 5 files, 10 MiB each, 25 MiB total</p>
+                </div>
+                <p-button label="Browse files" icon="pi pi-plus" severity="secondary" [outlined]="true"
+                  [disabled]="loading() || !baseId" (onClick)="catalogUploader.choose()"/>
+              </div>
+              @for (message of messages ?? []; track $index) {
+                <p-message severity="error" size="small">{{ message.text }}</p-message>
+              }
+              @if (files.length) {
+                <ul class="catalog-upload-list" aria-label="Selected files">
+                  @for (file of files; track file; let index = $index) {
+                    <li>
+                      <span>{{ file.name }}<small class="catalog-secondary">{{ fileSize(file.size) }}</small></span>
+                      <p-button icon="pi pi-times" severity="secondary" size="small" [text]="true"
+                        [ariaLabel]="'Remove ' + file.name" [disabled]="loading()" (onClick)="remove($event, index)"/>
+                    </li>
+                  }
+                </ul>
+              }
+            </ng-template>
+          </p-fileupload>
+          @if (catalogSelectionIssue(catalogUploader.files); as issue) {
+            <p class="catalog-error" role="alert">{{ issue }}</p>
+          }
+          @if (uploads().length) {
+            <div aria-live="polite">
+              <h2>Upload results</h2>
+              <ul class="catalog-upload-list">
+                @for (result of uploads(); track $index) {
+                  <li>
+                    <span>
+                      {{ result.filename }}
+                      @if (result.code || result.ingestion) {
+                        <small class="catalog-secondary">{{ result.code ? uploadIssue(result.code) : documentStatusLabel(result.ingestion ?? '') }}</small>
+                      }
+                    </span>
+                    <p-tag [severity]="result.status === 'stored' ? 'success' : 'danger'"
+                      [value]="result.status === 'stored' ? 'Uploaded' : result.status === 'rejected' ? 'Rejected' : 'Failed'"/>
+                  </li>
+                }
+              </ul>
+            </div>
+          }
+          <div class="toolbar catalog-upload-actions">
+            <p-button [label]="uploads().length ? 'Close' : 'Cancel'" severity="secondary" [text]="true"
+              [disabled]="loading()" (onClick)="uploadDialog.set(false)"/>
+            <p-button label="Upload and index" icon="pi pi-upload" [loading]="loading()"
+              [disabled]="!baseId || !catalogUploader.files.length || !!catalogSelectionIssue(catalogUploader.files)"
+              (onClick)="uploadCatalogFiles(catalogUploader)"/>
+          </div>
+        </div>
+      }
+    </p-dialog>
+    <p-dialog header="Document details" [visible]="!!documentDetail()" (visibleChange)="!$event && documentDetail.set(null)"
+      [modal]="true" [style]="{'width':'min(32rem, calc(100vw - 2rem))'}">
+      @if (documentDetail(); as item) {
+        <h2 class="document-detail-name">{{ item.filename }}</h2>
+        <dl class="document-facts">
+          <dt>Knowledge base</dt><dd>{{ item.knowledge_base_name }}</dd>
+          <dt>Department</dt><dd>{{ item.department_name ?? 'Shared' }}</dd>
+          <dt>Uploaded</dt><dd>{{ item.created_at | date:'medium' }}</dd>
+          <dt>Size</dt><dd>{{ fileSize(item.size_bytes) }}</dd>
+          <dt>Version</dt><dd>{{ item.version }}</dd>
+          <dt>Ingestion status</dt><dd>{{ documentStatusLabel(item.status) }}</dd>
+        </dl>
+        @if (item.error_code; as code) {
+          <p><strong>{{ code }}</strong></p>
+          <p>{{ failureDescription(code) }}</p>
+        }
+        <div class="revision-action">
+          <p class="muted">Uploading a revision replaces this version immediately. The new file becomes searchable once indexing finishes.</p>
+          <input #revisionFile type="file" hidden accept=".pdf,.txt,.md" (change)="uploadRevision(item, $event)"/>
+          <p-button label="Upload revision" icon="pi pi-upload" [disabled]="loading()" (onClick)="revisionFile.click()"/>
+        </div>
+      }
+    </p-dialog>
+  } @else if (view === 'users') {
+    <p-card class="signup-queue">
+      <div class="panel-heading signup-queue-heading">
+        <div>
+          <h2>Signup requests @if (signupRequests(); as queue) { ({{ queue.total }}) }</h2>
+          <p class="muted">Approve requests from employees you’ve verified. Approved accounts start as members.</p>
+        </div>
+        <p-button label="Refresh" icon="pi pi-refresh" [outlined]="true" size="small" [disabled]="loading()"
+          (onClick)="signupPage(signupRequests()?.page ?? 1)"/>
+      </div>
+      @if (signupRequests(); as queue) {
+        @if (queue.items.length) {
+          <p-table [value]="queue.items">
+            <ng-template #header><tr><th>Work email</th><th>Access</th></tr></ng-template>
+            <ng-template #body let-user>
+              <tr>
+                <td class="signup-email">{{ user.email }}</td>
+                <td><p-button label="Approve" icon="pi pi-check" size="small" [disabled]="loading()"
+                  [ariaLabel]="'Approve ' + user.email" (onClick)="signupTarget.set(user)"/></td>
+              </tr>
+            </ng-template>
+          </p-table>
+        } @else {
+          <p class="muted">No pending signup requests.</p>
+        }
+        @if (queue.total > queue.page_size) {
+          <p-paginator [first]="(queue.page - 1) * queue.page_size" [rows]="queue.page_size"
+            [totalRecords]="queue.total" (onPageChange)="signupPage(($event.page ?? 0) + 1)"/>
+        }
+      } @else if (loading()) {
+        <p class="muted" role="status">Loading signup requests…</p>
+      }
+    </p-card>
+    <p-dialog header="Approve signup" [visible]="!!signupTarget()" (visibleChange)="!$event && signupTarget.set(null)"
+      [modal]="true" [style]="{ width: 'min(28rem, 94vw)' }">
+      @if (signupTarget(); as target) {
+        <p class="signup-email">Allow {{ target.email }} to sign in as a member?</p>
+        <div class="toolbar signup-approval-actions">
+          <p-button label="Cancel" [text]="true" [disabled]="loading()" (onClick)="signupTarget.set(null)"/>
+          <p-button label="Approve account" [loading]="loading()" (onClick)="approveSignup()"/>
+        </div>
+      }
+    </p-dialog>
+    <p-card>
+      <h2 class="signup-queue-heading">User directory</h2>
+      <p-table [value]="users()?.items ?? []" [scrollable]="true" [tableStyle]="{'min-width':'42rem'}">
+        <ng-template #header><tr><th>User</th><th>Department</th><th>Role</th><th>Access</th></tr></ng-template>
+        <ng-template #body let-user>
+          <tr>
+            <td>{{ user.email }}</td>
+            <td><p-select [options]="departmentOptions()" optionLabel="name" optionValue="id"
+              [ariaLabel]="'Department for ' + user.email" [ngModel]="user.department_id ?? ''" [disabled]="loading()"
+              (onChange)="assignDepartment(user, $event.value)" appendTo="body"/></td>
+            <td><p-tag [value]="user.is_admin ? 'Administrator' : 'Member'" [severity]="user.is_admin ? 'warn' : 'secondary'"/></td>
+            <td>
+              @if (auth.state().user?.id !== user.id) {
+                <p-button [label]="user.is_admin ? 'Remove admin' : 'Make admin'" size="small" [outlined]="true" [disabled]="loading()" (onClick)="roleTarget.set(user)"/>
+              } @else { <span class="muted">Your account</span> }
+            </td>
+          </tr>
+        </ng-template>
+        <ng-template #emptymessage><tr><td colspan="4">No users to display.</td></tr></ng-template>
+      </p-table>
+      @if (roleTarget(); as target) {
+        <div class="role-confirm" role="status">
+          <strong>{{ target.is_admin ? 'Remove' : 'Grant' }} administrator access for {{ target.email }}?</strong>
+          <div class="toolbar"><p-button label="Confirm" [disabled]="loading()" (onClick)="changeRole()"/>
+            <p-button label="Cancel" [text]="true" [disabled]="loading()" (onClick)="roleTarget.set(null)"/></div>
+        </div>
+      }
+      @if (users(); as page) {
+        @if (page.total > page.page_size) {
+          <p-paginator [first]="(page.page - 1) * page.page_size" [rows]="page.page_size"
+            [totalRecords]="page.total" (onPageChange)="userPage(($event.page ?? 0) + 1)"/>
+        }
+      }
+    </p-card>
+  } @else if (selectedDepartment() === undefined) {
+    <div class="department-directory-toolbar">
+      <p-iconfield>
+        <p-inputicon class="pi pi-search" aria-hidden="true"/>
+        <input pInputText type="search" aria-label="Search departments" placeholder="Search departments"
+          [ngModel]="departmentQuery()" (ngModelChange)="departmentQuery.set($event)"/>
+      </p-iconfield>
+      @if (!loading()) {
+        <span class="muted" role="status">{{ departmentCards().length }}
+          {{ departmentCards().length === 1 ? 'result' : 'results' }}</span>
+      }
+    </div>
+    <section class="department-grid" aria-label="Department directory">
+      @if (loading() && !departments().length) {
+        @for (placeholder of [1, 2, 3]; track placeholder) {
+          <p-card aria-hidden="true">
+            <p-skeleton size="2.75rem" borderRadius="12px"/>
+            <p-skeleton width="66%" height="1.25rem" styleClass="department-skeleton-line"/>
+            <p-skeleton width="45%" height=".9rem"/>
+          </p-card>
+        }
+      } @else {
+        @for (department of departmentCards(); track department.id) {
+          <p-card styleClass="department-card">
+            <div class="department-card-heading">
+              <span class="department-card-icon" [class.is-shared]="department.shared">
+                <i class="pi {{ department.icon }}" aria-hidden="true"></i>
+              </span>
+              @if (department.id; as id) {
+                <p-button icon="pi pi-pencil" [text]="true" severity="secondary"
+                  [ariaLabel]="'Rename ' + department.name" [disabled]="loading()"
+                  (onClick)="editDepartment({ id, name: department.name, slug: department.slug })"/>
+              }
+            </div>
+            <h2>{{ department.name }}</h2>
+            <p class="muted">{{ department.bases }} {{ department.bases === 1 ? 'knowledge base' : 'knowledge bases' }}</p>
+            <ng-template #footer>
+              <p-button label="Open" icon="pi pi-arrow-right" iconPos="right" size="small" [outlined]="true"
+                [ariaLabel]="'Open ' + department.name" [disabled]="loading()" (onClick)="openDepartment(department.id)"/>
+            </ng-template>
+          </p-card>
+        } @empty {
+          <div class="department-empty">
+            <p-card>
+              <div class="empty">
+                <i class="pi pi-search" aria-hidden="true"></i>
+                <h2>{{ departmentQuery().trim() ? 'No matching departments' : 'No departments yet' }}</h2>
+                @if (departmentQuery().trim()) {
+                  <p-button label="Clear search" [text]="true" (onClick)="departmentQuery.set('')"/>
+                } @else {
+                  <p-button label="New department" icon="pi pi-plus" (onClick)="editDepartment()"/>
+                }
+              </div>
+            </p-card>
+          </div>
+        }
+      }
+    </section>
+    <p-dialog [header]="editingDepartment ? 'Rename department' : 'New department'" [(visible)]="departmentDialog"
+      [modal]="true" [closable]="!loading()" [closeOnEscape]="!loading()" [style]="{ width: 'min(30rem, calc(100vw - 2rem))' }">
+      <form class="knowledge-base-form" (ngSubmit)="saveDepartment()">
+        <div class="admin-field">
+          <label for="dept-name">Department name</label>
+          <input id="dept-name" pInputText name="name" required maxlength="100" [(ngModel)]="departmentName" [disabled]="loading()"/>
+        </div>
+        @if (!editingDepartment) {
+          <div class="admin-field">
+            <label for="dept-slug">Slug (optional)</label>
+            <input id="dept-slug" pInputText name="slug" maxlength="80" [(ngModel)]="departmentSlug" [disabled]="loading()"
+              placeholder="Generated from the name"/>
+          </div>
+        }
+        <div class="toolbar">
+          <p-button label="Cancel" [text]="true" [disabled]="loading()" (onClick)="departmentDialog = false"/>
+          <p-button type="submit" [label]="editingDepartment ? 'Save changes' : 'Create department'"
+            [loading]="loading()" [disabled]="!departmentName.trim()"/>
+        </div>
+      </form>
+    </p-dialog>
+  } @else {
+    <div class="department-detail">
+      <p-dialog header="Add knowledge base" [(visible)]="knowledgeBaseDialog" [modal]="true"
+        [closable]="!loading()" [closeOnEscape]="!loading()" [style]="{'width':'min(32rem, calc(100vw - 2rem))'}">
+        <form class="knowledge-base-form" (ngSubmit)="saveKnowledgeBase()">
+          <div class="admin-field"><label for="kb-name">Name</label>
+            <input id="kb-name" name="kbName" pInputText [(ngModel)]="knowledgeBaseName" required maxlength="100" [disabled]="loading()"/></div>
+          <div class="admin-field"><label for="kb-slug">Slug (optional)</label>
+            <input id="kb-slug" name="kbSlug" pInputText [(ngModel)]="knowledgeBaseSlug" maxlength="80" [disabled]="loading()" placeholder="Generated from the name"/></div>
+          <div class="admin-field"><label for="kb-description">Description (optional)</label>
+            <textarea id="kb-description" name="kbDescription" pTextarea rows="3" [(ngModel)]="knowledgeBaseDescription" maxlength="2000" [disabled]="loading()"></textarea></div>
+          <div class="toolbar">
+            <p-button label="Cancel" [text]="true" [disabled]="loading()" (onClick)="knowledgeBaseDialog = false"/>
+            <p-button label="Create knowledge base" type="submit" [loading]="loading()" [disabled]="!knowledgeBaseName.trim()"/>
+          </div>
+        </form>
+      </p-dialog>
+      @if (departmentBases().length) {
+        <p-card header="Upload documents">
+          <div class="admin-field">
+            <label for="upload-base">Destination knowledge base</label>
+            <p-select inputId="upload-base" [options]="departmentBases()" optionLabel="name" optionValue="id"
+              [(ngModel)]="baseId" [disabled]="loading()" appendTo="body"/>
+          </div>
+          <p-fileupload #uploader [multiple]="true" [customUpload]="true" [auto]="true" accept=".pdf,.txt,.md"
+            [disabled]="loading() || !baseId" styleClass="department-upload"
+            (uploadHandler)="upload($event.files.slice()); uploader.clear()">
+            <ng-template #header let-choose="chooseCallback">
+              <p-button label="Browse files" icon="pi pi-plus" [disabled]="loading() || !baseId" (onClick)="choose()"/>
+            </ng-template>
+            <ng-template #content>
+              <div class="drop-content"><span class="upload-icon"><i class="pi pi-cloud-upload" aria-hidden="true"></i></span>
+                <div><strong>Drop files here</strong><p class="muted">PDF, TXT or Markdown · Up to 5 files and 25 MiB total</p></div></div>
+            </ng-template>
+          </p-fileupload>
+          @if (uploads().length) {
+            <p-table [value]="uploads()">
+              <ng-template #body let-item><tr><td>{{ item.filename }}</td>
+                <td><p-tag [value]="item.status" [severity]="item.status === 'stored' ? 'success' : 'warn'"/></td>
+                <td>{{ uploadIssue(item.code) }}</td></tr></ng-template>
+            </p-table>
+          }
+        </p-card>
+      } @else if (!loading()) { <p-card><p class="muted">This department has no active knowledge bases.</p></p-card> }
+      @for (group of documentGroups(); track group.base.id) {
+        <p-card [header]="group.base.name" [subheader]="group.page.total + ' uploaded documents'">
+          <p-table [value]="group.page.items" [scrollable]="true" [tableStyle]="{'min-width':'44rem'}">
+            <ng-template #header><tr><th>Document</th><th>Size</th><th>Uploaded</th><th>Ingestion</th><th>Actions</th></tr></ng-template>
+            <ng-template #body let-document>
+              <tr>
+                <td>{{ document.filename }}</td>
+                <td>{{ fileSize(document.size_bytes) }}</td>
+                <td>{{ document.created_at | date:'medium' }}</td>
+                <td>
+                  @if (jobs()[document.id]; as job) {
+                    <p-tag [value]="job.status" [severity]="job.status === 'ready' ? 'success' : job.status === 'failed' ? 'danger' : 'info'"/>
+                    @if (job.error_code) { <small class="error-code">{{ job.error_code }}</small> }
+                  } @else { <p-tag value="Uploaded" severity="secondary"/> }
+                </td>
+                <td><div class="toolbar">
+                  @if (!jobs()[document.id]) {
+                    <p-button label="Ingest" size="small" icon="pi pi-play" [outlined]="true" [disabled]="loading()" (onClick)="queue(group.base.id, document)"/>
+                  }
+                  <p-button icon="pi pi-download" ariaLabel="Download document" [text]="true" [disabled]="loading()" (onClick)="download(group.base.id, document)"/>
+                </div></td>
+              </tr>
+            </ng-template>
+            <ng-template #emptymessage><tr><td colspan="5">No documents uploaded yet.</td></tr></ng-template>
+          </p-table>
+          @if (group.page.total > group.page.page_size) {
+            <p-paginator [first]="(group.page.page - 1) * group.page.page_size" [rows]="group.page.page_size"
+              [totalRecords]="group.page.total" (onPageChange)="documentPage(group.base, ($event.page ?? 0) + 1)"/>
+          }
+        </p-card>
+      }
+    </div>
+  }
+</main>

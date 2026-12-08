@@ -1,0 +1,76 @@
+<main class="access-layout">
+  <div class="fleet">
+    <div class="fleet-copy">
+      <span class="brand-line" aria-hidden="true"></span>
+      <p class="fleet-title">TCI AI Workspace</p>
+      <p>Search internal documents and get answers in one place.</p>
+    </div>
+  </div>
+
+  <section class="access-panel" aria-labelledby="access-title">
+    <div class="access-content">
+      @if (submitted()) {
+        <div class="access-symbol"><i class="pi pi-clock" aria-hidden="true"></i></div>
+        <div role="status">
+          <h1 id="access-title">Request received</h1>
+          <p class="access-description">An administrator reviews new accounts. You can sign in once your account is approved. If you already have an account, use your existing password.</p>
+        </div>
+        <a pButton class="access-return" routerLink="/login">Back to sign in <i class="pi pi-arrow-right" aria-hidden="true"></i></a>
+      } @else {
+        <div class="access-symbol">
+          <i [class]="signup ? 'pi pi-user-plus' : 'pi pi-lock'" aria-hidden="true"></i>
+        </div>
+        <h1 id="access-title">{{ signup ? 'Request access' : 'Sign in' }}</h1>
+        <p class="access-description">{{ signup ? 'Sign up with your work email to request administrator approval.' : 'Use your work email to access the TCI AI Workspace.' }}</p>
+
+        <form #form="ngForm" (ngSubmit)="submit()" class="access-form">
+          <div class="access-field">
+            <label for="email">Work email</label>
+            <input pInputText id="email" name="email" type="email" [(ngModel)]="email" required email
+              autocomplete="username" maxlength="254" placeholder="name@company.com"/>
+          </div>
+
+          <div class="access-field">
+            <label for="password">Password</label>
+            <div class="password-input">
+              <input pInputText id="password" name="password" [type]="showPassword() ? 'text' : 'password'"
+                [(ngModel)]="password" required [minlength]="signup ? 15 : 1" maxlength="256"
+                [attr.aria-describedby]="signup ? 'password-help' : null"
+                [attr.autocomplete]="signup ? 'new-password' : 'current-password'"/>
+              <button type="button" class="password-toggle" (click)="showPassword.update(value => !value)"
+                [attr.aria-label]="showPassword() ? 'Hide password' : 'Show password'">
+                <i [class]="showPassword() ? 'pi pi-eye-slash' : 'pi pi-eye'" aria-hidden="true"></i>
+              </button>
+            </div>
+            @if (signup) { <small id="password-help">Use at least 15 characters.</small> }
+          </div>
+
+          @if (signup) {
+            <div class="access-field">
+              <label for="confirmation">Confirm password</label>
+              <input pInputText id="confirmation" name="confirmation" [type]="showPassword() ? 'text' : 'password'"
+                [(ngModel)]="confirmation" required maxlength="256" autocomplete="new-password"
+                [attr.aria-describedby]="confirmation && confirmation !== password ? 'password-match' : null"/>
+              @if (confirmation && confirmation !== password) {
+                <small id="password-match">Passwords must match.</small>
+              }
+            </div>
+          }
+
+          @if ((signup ? signupError() : auth.state().error); as error) {
+            <p-message severity="error">{{ error }}</p-message>
+          }
+
+          <p-button [label]="signup ? 'Submit request' : 'Sign in'" icon="pi pi-arrow-right" iconPos="right"
+            type="submit" [fluid]="true" [loading]="signup ? requesting() : auth.state().busy"
+            [disabled]="!!form.invalid || (signup && password !== confirmation)"/>
+        </form>
+
+        <p class="access-switch">
+          @if (signup) { Already have an account? <a routerLink="/login">Sign in</a> }
+          @else { New to TCI AI? <a routerLink="/signup">Sign up</a> }
+        </p>
+      }
+    </div>
+  </section>
+</main>

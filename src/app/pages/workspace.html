@@ -1,0 +1,152 @@
+@let state = facade.state();
+@let user = auth.state().user;
+<main class="workspace-layout" [class.department-workspace]="!user?.is_admin">
+  @if (user?.is_admin) {
+  <aside class="sidebar" aria-label="Knowledge bases">
+    <div class="side-heading"><h2>Knowledge bases</h2></div>
+    @for (base of state.bases?.items; track base.id) {
+      <button type="button" class="base-button" [class.current]="state.selectedBase?.id === base.id"
+        [disabled]="state.busy" [attr.aria-pressed]="state.selectedBase?.id === base.id" (click)="facade.selectBase(base)">
+        <i class="pi pi-book" aria-hidden="true"></i><span>{{ base.name }}</span>
+      </button>
+    } @empty {
+      @if (state.bases) { <p class="muted">No knowledge bases available.</p> }
+    }
+    @if (state.bases; as bases) {
+      @if (bases.total > bases.page_size) {
+        <div class="pagination">
+          <p-button label="Previous" size="small" [text]="true" [disabled]="bases.page <= 1 || state.busy" (onClick)="facade.loadBases(bases.page - 1)"/>
+          <p-button label="Next" size="small" [text]="true" [disabled]="bases.page * bases.page_size >= bases.total || state.busy" (onClick)="facade.loadBases(bases.page + 1)"/>
+        </div>
+      }
+    }
+  </aside>
+  }
+
+  <section class="workspace-main" aria-live="polite">
+    @if (state.error; as error) { <p-message severity="error">{{ error }}</p-message> }
+    @if (user?.is_admin && state.selectedBase; as base) {
+      <header class="page-heading">
+        <div><h1>{{ base.name }}</h1>@if (base.description) { <p class="muted">{{ base.description }}</p> }</div>
+        <nav class="view-nav" aria-label="Knowledge base views">
+          <p-button label="Chat" icon="pi pi-comments" [outlined]="tab() !== 'chat'" (onClick)="tab.set('chat')"/>
+          <p-button label="Documents" icon="pi pi-folder" [outlined]="tab() !== 'documents'" (onClick)="tab.set('documents')"/>
+        </nav>
+      </header>
+    } @else if (user?.department_id && !user?.is_admin) {
+      <header class="page-heading"><h1>Department chat</h1></header>
+    }
+    @if (user?.is_admin && state.selectedBase && tab() === 'documents') {
+        <section class="panel">
+          <div class="panel-heading">
+            <h2>Documents</h2>
+            <div class="toolbar">
+              @if (auth.state().user?.is_admin) {
+                <input #filePicker type="file" hidden multiple accept=".pdf,.txt,.md" (change)="chooseFiles($event)"/>
+                <p-button label="Upload files" icon="pi pi-upload" [disabled]="state.busy" (onClick)="filePicker.click()"/>
+              }
+            </div>
+          </div>
+          @if (notice()) { <p-message severity="warn">{{ notice() }}</p-message> }
+          @if (state.uploads.length) {
+            <ul class="upload-results">
+              @for (item of state.uploads; track $index) {
+                <li>{{ item.filename }} · {{ item.status }}@if (item.code) { ({{ uploadIssue(item.code) }}) }</li>
+              }
+            </ul>
+          }
+          @for (doc of state.documents?.items; track doc.id) {
+            @let job = state.jobs[doc.id];
+            <div class="document-row">
+              <div class="document-name"><i class="pi pi-file" aria-hidden="true"></i><div><strong>{{ doc.filename }}</strong>@if (job?.error_code) { <small>{{ job.error_code }}</small> }</div></div>
+              <div class="toolbar">
+                <p-tag [value]="job?.status ?? 'Uploaded'"/>
+                @if (auth.state().user?.is_admin && !job) {
+                  <p-button label="Start ingestion" size="small" [outlined]="true" [disabled]="state.busy" (onClick)="facade.queue(doc.id)"/>
+                }
+                <p-button icon="pi pi-download" ariaLabel="Download document" [text]="true" [disabled]="downloading()" (onClick)="download(doc.id)"/>
+              </div>
+            </div>
+          } @empty { @if (state.documents) { <p class="muted">No documents uploaded yet.</p> } }
+          @if (state.documents; as docs) {
+            @if (docs.total > docs.page_size) {
+              <div class="pagination">
+                <p-button label="Previous" size="small" [text]="true" [disabled]="docs.page <= 1 || state.busy" (onClick)="facade.documents(docs.page - 1)"/>
+                <p-button label="Next" size="small" [text]="true" [disabled]="docs.page * docs.page_size >= docs.total || state.busy" (onClick)="facade.documents(docs.page + 1)"/>
+              </div>
+            }
+          }
+        </section>
+      } @else if (user?.is_admin ? state.selectedBase : user?.department_id) {
+        <section class="panel chat-panel">
+          <div class="conversation-bar">
+            <form class="toolbar" (ngSubmit)="newChat()">
+              <input pInputText name="title" maxlength="120" [(ngModel)]="title" aria-label="New conversation title" placeholder="Conversation title"/>
+              <p-button label="New chat" icon="pi pi-plus" type="submit" [disabled]="!title.trim() || state.busy"/>
+            </form>
+            <nav class="conversations" aria-label="Saved conversations">
+              @for (conversation of state.conversations?.items; track conversation.id) {
+                <p-button [label]="conversation.title" size="small" [outlined]="state.selectedConversation?.id !== conversation.id"
+                  [disabled]="state.busy" (onClick)="facade.selectConversation(conversation)"/>
+              }
+            </nav>
+            @if (state.conversations; as chats) {
+              @if (chats.total > chats.page_size) {
+                <div class="pagination">
+                  <p-button label="Previous chats" size="small" [text]="true" [disabled]="chats.page <= 1 || state.busy" (onClick)="facade.conversations(chats.page - 1)"/>
+                  <p-button label="Next chats" size="small" [text]="true" [disabled]="chats.page * chats.page_size >= chats.total || state.busy" (onClick)="facade.conversations(chats.page + 1)"/>
+                </div>
+              }
+            }
+          </div>
+          @if (state.selectedConversation; as conversation) {
+            <div class="chat-content">
+              <h2>{{ conversation.title }}</h2>
+              @for (turn of state.turns?.items; track turn.ordinal) {
+                <article class="turn">
+                  <p class="question">{{ turn.question }}</p>
+                  <p class="answer">{{ turn.response.answer }}</p>
+                  @if (turn.response.citations.length) {
+                    <div class="citations">
+                      @for (citation of turn.response.citations; track citation.source) {
+                        <details><summary>{{ citation.filename }}@if (citation.page_number) { · p. {{ citation.page_number }} }</summary>
+                          <p>{{ citation.excerpt }}</p>
+                        </details>
+                      }
+                    </div>
+                  }
+                </article>
+              } @empty { @if (state.turns && !state.pendingQuestion) { <p class="muted">Ask your first question.</p> } }
+              @if (state.pendingQuestion; as pendingQuestion) {
+                <article class="turn">
+                  <p class="question">{{ pendingQuestion }}</p>
+                  <p class="response-status" role="status">
+                    <i class="pi pi-spinner pi-spin" aria-hidden="true"></i>
+                    AI is processing your question…
+                  </p>
+                </article>
+              }
+            </div>
+            @if (state.turns; as turns) {
+              @if (turns.total > turns.page_size) {
+                <div class="pagination">
+                  <p-button label="Older turns" size="small" [text]="true" [disabled]="turns.page <= 1 || state.busy" (onClick)="facade.messages(turns.page - 1)"/>
+                  <p-button label="Newer turns" size="small" [text]="true" [disabled]="turns.page * turns.page_size >= turns.total || state.busy" (onClick)="facade.messages(turns.page + 1)"/>
+                </div>
+              }
+            }
+            <form class="composer" (ngSubmit)="send()">
+              <textarea pTextarea rows="2" name="question" maxlength="1000" aria-label="Question" placeholder="Ask a question…" [(ngModel)]="question" [readOnly]="!!state.pendingQuestion"></textarea>
+              <p-button icon="pi pi-send" label="Send" type="submit" [disabled]="!question.trim() || state.busy"/>
+            </form>
+          } @else {
+            <div class="empty"><i class="pi pi-comments" aria-hidden="true"></i><h2>Start a conversation</h2><p class="muted">Create a new chat or select a saved one.</p></div>
+          }
+        </section>
+    } @else if (user?.is_admin) {
+      <div class="panel empty welcome"><i class="pi pi-book" aria-hidden="true"></i><h1>Choose a knowledge base</h1><p class="muted">Select a knowledge base to browse documents or start a chat.</p></div>
+    } @else {
+      <div class="panel empty welcome"><h1>Department chat</h1><p class="muted">Ask an administrator to assign you to a department.</p></div>
+    }
+  </section>
+</main>

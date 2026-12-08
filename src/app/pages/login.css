@@ -1,0 +1,77 @@
+.access-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.18fr) minmax(0, 1fr);
+  min-height: calc(100dvh - 68px);
+}
+
+.fleet {
+  display: flex;
+  align-items: end;
+  padding: clamp(28px, 6vw, 92px);
+  color: #fff;
+  background: linear-gradient(180deg, #12110f15 18%, #12110f25 55%, #12110fee 100%),
+    #292825 url('/brand/tci-fleet.webp') 47% center / cover no-repeat;
+}
+
+.fleet-copy { max-width: 32rem; }
+.brand-line { display: block; width: 46px; height: 4px; background: var(--yellow); margin-bottom: 20px; }
+.fleet-title { font-size: clamp(2rem, 4vw, 4rem); font-weight: 760; letter-spacing: -.045em; line-height: 1.06; }
+.fleet-copy p + p { margin-top: .75rem; color: #f1ede3; font-size: 1.03rem; }
+
+.access-panel {
+  background: var(--surface);
+  display: grid;
+  place-items: center;
+  padding: clamp(28px, 5vw, 78px);
+}
+
+.access-content { width: min(100%, 25rem); }
+.access-symbol {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  margin-bottom: 22px;
+  color: var(--accent-text);
+  background: var(--selected);
+  border-radius: 12px;
+}
+.access-symbol .pi { font-size: 1.13rem; }
+.access-description { margin-top: 8px; color: var(--muted); }
+.access-form { display: grid; gap: 17px; margin-top: 26px; }
+.access-field { display: grid; gap: 7px; }
+.access-field label { font-weight: 650; font-size: .9rem; }
+.access-field small { color: var(--muted); font-size: .8rem; }
+.access-field input { width: 100%; min-height: 46px; }
+.access-form p-button { margin-top: 4px; }
+.password-input { position: relative; }
+.password-input input { padding-inline-end: 48px; }
+.password-toggle {
+  position: absolute;
+  inset: 3px 4px 3px auto;
+  width: 40px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.password-toggle:hover { background: var(--surface-alt); }
+.access-switch {
+  margin-top: 24px;
+  padding-top: 19px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: .9rem;
+}
+.access-switch a { color: var(--accent-text); font-weight: 700; text-underline-offset: 3px; margin-inline-start: .25em; }
+.access-return { margin-top: 24px; }
+
+@media (max-width: 760px) {
+  .access-layout { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+  .fleet { min-height: 180px; padding: 22px 24px; background-position: 46% 59%; }
+  .brand-line { margin-bottom: 10px; }
+  .fleet-title { font-size: 1.6rem; }
+  .fleet-copy p + p { margin-top: 4px; font-size: .88rem; }
+  .access-panel { align-items: start; padding: 28px 24px 36px; }
+}
